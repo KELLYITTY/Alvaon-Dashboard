@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>阿瓦隆圆桌日志 (Avalon Dashboard)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 布局核心：固定视口高度，禁止 body 滚动 */
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; 
+            background-color: #1a202c; 
+            color: #e2e8f0; 
+            touch-action: manipulation; 
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        
+        /* 基础按钮样式 */
+        .btn-num {
+            height: 44px; /* 稍微调小一点适应紧凑布局 */
+            border-radius: 10px;
+            font-weight: bold;
+            font-size: 1rem;
+            transition: all 0.15s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: #2d3748;
+            border: 2px solid #4a5568;
+            color: #a0aec0;
+        }
+        
+        .btn-num.selected {
+            background-color: #3182ce;
+            border-color: #63b3ed;
+            color: white;
+            box-shadow: 0 0 8px rgba(66, 153, 225, 0.6);
+            transform: translateY(-1px);
+        }
+
+        .btn-member.selected {
+            background-color: #805ad5; 
+            border-color: #b794f4;
+            box-shadow: 0 0 8px rgba(183, 148, 244, 0.6);
+        }
+
+        .btn-approver.selected {
+            background-color: #319795; 
+            border-color: #4fd1c5;
+            box-shadow: 0 0 8px rgba(56, 178, 172, 0.6);
+        }
+
+        /* 操作按钮 */
+        .btn-action {
+            background: linear-gradient(135deg, #48bb78 0%, #38a169 100%);
+            color: white;
+            font-weight: bold;
+            padding: 12px;
+            border-radius: 12px;
+            width: 100%;
+            font-size: 1rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+        .btn-action:active { transform: scale(0.98); }
+        .btn-action:disabled { background: #4a5568; opacity: 0.5; color: #a0aec0; cursor: not-allowed; box-shadow: none; }
+        
+        /* 容器样式 */
+        .stage-container {
+            background-color: #2d3748;
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 12px;
+            border: 1px solid #4a5568;
+        }
+        .section-title {
+            color: #a0aec0;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 8px;
+            border-bottom: 1px solid #4a5568;
+            padding-bottom: 4px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        /* 日志表格 - 紧凑版 */
+        .log-table th, .log-table td {
+            padding: 6px 2px;
+            text-align: center;
+            border-bottom: 1px solid #4a5568;
+            font-size: 0.8rem;
+            vertical-align: middle;
+        }
+        .log-table th { color: #63b3ed; font-size: 0.7rem; background-color: #2d3748; position: sticky; top: 0; }
+        .result-success { color: #48bb78; font-weight: bold; }
+        .result-fail { color: #f56565; font-weight: bold; }
+        .result-reject { color: #ecc94b; font-weight: bold; }
+        
+        /* 游戏结束时的遮罩 */
+        .game-over-overlay {
+            pointer-events: none;
+            opacity: 0.5;
+            filter: grayscale(0.8);
+        }
+
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: #1a202c; }
+        ::-webkit-scrollbar-thumb { background: #4a5568; border-radius: 2px; }
+    </style>
+</head>
+<body>
+
+    <!-- 1. 固定顶部区域：导航 + 状态 + 日志 -->
+    <div class="flex-none bg-gray-900 border-b border-gray-700 shadow-xl z-50 flex flex-col">
+        
+        <!-- 导航栏 -->
+        <div class="flex justify-between items-center p-3">
+            <button onclick="showConfirmModal()" class="relative z-10 bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow flex items-center transition active:scale-95">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-1" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z" clip-rule="evenodd" />
+                </svg>
+                新任务
+            </button>
+            
+            <div id="game-status-bar" class="flex space-x-4 items-center hidden">
+                <div class="text-xs text-gray-400">R<span id="display-round" class="text-yellow-400 text-lg font-bold mx-1">1</span>/5</div>
+                <div class="text-xs text-gray-400">Try <span id="display-attempt" class="text-blue-400 text-lg font-bold mx-1">1</span></div>
+                <div class="flex space-x-1 text-sm font-black bg-gray-800 px-2 py-1 rounded">
+                    <span class="text-green-400">🏆<span id="score-success">0</span></span>
+                    <span class="text-gray-600">|</span>
+                    <span class="text-red-400">💀<span id="score-fail">0</span></span>
+                </div>
+            </div>
+
+            <button onclick="undoLastAction()" class="bg-gray-700 hover:bg-gray-600 text-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-600 transition active:scale-95">
+                ↩ 撤销
+            </button>
+        </div>
+
+        <!-- 这里的日志区域：仅在游戏开始后显示 -->
+        <div id="top-log-panel" class="hidden bg-gray-800 border-t border-gray-700">
+            <div class="px-2 py-1 bg-gray-900 text-gray-500 text-xs font-bold flex justify-between">
+                <span>圆桌日志 (HISTORY)</span>
+                <span id="game-info-badge" class="text-blue-400"></span>
+            </div>
+            <!-- 日志表格容器：限制最大高度，内部滚动 -->
+            <div class="overflow-y-auto max-h-[30vh]"> 
+                <table class="w-full log-table">
+                    <thead class="bg-gray-800 text-gray-400 sticky top-0 z-10 shadow-sm">
+                        <tr>
+                            <th class="w-8">R</th>
+                            <th class="w-8">#</th>
+                            <th>车长</th>
+                            <th>队员</th>
+                            <th>同意</th> 
+                            <th>结果</th>
+                            <th class="w-8">炸</th>
+                        </tr>
+                    </thead>
+                    <tbody id="log-body" class="text-gray-300 bg-gray-800">
+                        <!-- JS 填充 -->
+                    </tbody>
+                </table>
+                <!-- 空状态提示 -->
+                <div id="log-empty-state" class="text-center text-gray-600 text-xs py-4">
+                    暂无记录，请开始第一次提议...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. 滚动区域：包含设置界面 和 操作面板 -->
+    <div class="flex-1 overflow-y-auto bg-gray-900 p-4 relative">
+        
+        <!-- 步骤一：游戏设置 -->
+        <div id="setup-screen" class="max-w-md mx-auto py-10">
+            <div class="stage-container text-center py-8 border-gray-600">
+                <h2 class="text-2xl font-bold mb-2 text-white">建立圆桌</h2>
+                <p class="text-gray-400 text-sm mb-8">请选择参与游戏的玩家人数</p>
+                <div class="grid grid-cols-3 gap-4">
+                    <script>
+                        for(let i=5; i<=10; i++) {
+                            document.write(`<button onclick="initGame(${i})" class="btn-num hover:bg-gray-700 border-gray-600 text-white text-lg">${i} 人</button>`);
+                        }
+                    </script>
+                </div>
+            </div>
+        </div>
+
+        <!-- 步骤二：操作面板 -->
+        <div id="main-ui" class="hidden max-w-lg mx-auto pb-8">
+            
+            <!-- 游戏进行中的输入区域 -->
+            <div id="active-game-area">
+                <!-- 阶段 A: 队伍提议 -->
+                <div class="stage-container shadow-lg">
+                    <div class="section-title">
+                        <span>A. 队伍提议 (Proposal)</span>
+                    </div>
+                    
+                    <!-- 1. 车长 -->
+                    <div class="mb-4">
+                        <label class="block text-xs font-bold text-gray-500 mb-1 uppercase">1. 车长 (Leader)</label>
+                        <div id="leader-picker" class="grid grid-cols-5 gap-1.5"></div>
+                    </div>
+
+                    <!-- 2. 车型 -->
+                    <div class="mb-4">
+                        <div class="flex justify-between mb-1">
+                            <label class="block text-xs font-bold text-gray-500 uppercase">2. 车型 (Members)</label>
+                            <span id="team-req-badge" class="text-xs bg-purple-900 text-purple-200 px-2 rounded border border-purple-700">需 0 人</span>
+                        </div>
+                        <div id="team-members-picker" class="grid grid-cols-5 gap-1.5"></div>
+                    </div>
+
+                    <!-- 3. 同意票 -->
+                    <div class="mb-2">
+                        <div class="flex justify-between mb-1">
+                            <label class="block text-xs font-bold text-gray-500 uppercase">3. 同意玩家 (Approvers)</label>
+                            <span id="vote-count-badge" class="text-xs bg-teal-900 text-teal-200 px-2 rounded border border-teal-700">0 票</span>
+                        </div>
+                        <div id="approve-voters-picker" class="grid grid-cols-5 gap-1.5"></div>
+                    </div>
+
+                    <!-- 自动判定状态条 -->
+                    <div id="proposal-status" class="mt-3 p-2 rounded bg-gray-800 text-center text-sm hidden"></div>
+                </div>
+
+                <!-- 阶段 B: 任务阶段 -->
+                <div id="mission-phase-container" class="stage-container hidden border-l-4 border-blue-500 shadow-lg">
+                    <div class="section-title text-blue-400">
+                        <span>B. 任务执行 (Mission)</span>
+                    </div>
+                    
+                    <!-- 5. 炸票数 -->
+                    <div class="mb-4">
+                        <label class="block text-xs font-bold text-gray-500 mb-2 uppercase">投出的炸票数 (Fail Cards)</label>
+                        <div id="fail-cards-picker" class="grid grid-cols-5 gap-2"></div>
+                    </div>
+
+                    <!-- 任务结果展示 -->
+                    <div id="mission-result-status" class="p-3 rounded-lg bg-gray-800 text-center font-bold text-gray-500 text-sm">
+                        请先点选炸票数
+                    </div>
+                </div>
+
+                <!-- 提交按钮 -->
+                <button id="submit-btn" onclick="submitRound()" class="btn-action mt-2" disabled>
+                    请完善信息
+                </button>
+            </div>
+
+            <!-- 游戏结束面板 -->
+            <div id="game-over-panel" class="hidden mt-6 animate-bounce relative z-50">
+                <div class="bg-gradient-to-r from-indigo-900 to-purple-900 rounded-xl p-6 text-center border-2 border-indigo-500 shadow-2xl">
+                    <h2 id="game-over-title" class="text-2xl font-black text-white mb-2">游戏结束</h2>
+                    <p id="game-over-desc" class="text-indigo-200 mb-4 text-sm">好人方胜利！</p>
+                    <button onclick="resetGame()" class="w-full bg-white text-indigo-900 font-bold py-3 rounded-xl shadow-lg hover:bg-gray-100 transition text-sm flex items-center justify-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        开启新任务
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 自定义确认弹窗 -->
+    <div id="confirm-modal" class="fixed inset-0 bg-black bg-opacity-70 z-[200] hidden flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-gray-800 p-6 rounded-xl border border-gray-600 shadow-2xl max-w-sm w-full transform transition-all scale-100">
+            <h3 class="text-xl font-bold text-white mb-2">重置游戏？</h3>
+            <p class="text-gray-400 text-sm mb-6">当前记录将丢失，确定返回首页吗？</p>
+            <div class="flex justify-end space-x-3">
+                <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-lg text-gray-300 hover:bg-gray-700 text-sm border border-gray-600">取消</button>
+                <button onclick="executeReset()" class="px-4 py-2 rounded-lg bg-red-600 text-white font-bold hover:bg-red-500 text-sm">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 配置 ---
+        const MISSION_CONFIG = {
+            5: [2, 3, 2, 3, 3],
+            6: [2, 3, 4, 3, 4],
+            7: [2, 3, 3, 4, 4], 
+            8: [3, 4, 4, 5, 5],
+            9: [3, 4, 4, 5, 5],
+            10:[3, 4, 4, 5, 5]
+        };
+
+        // --- 全局状态 ---
+        let gameState = {
+            playerCount: 0,
+            round: 1,
+            attempt: 1,
+            logs: [],
+            wins: 0,
+            fails: 0,
+            isGameOver: false
+        };
+
+        let currentInput = {
+            leader: null,
+            teamMembers: [],
+            approveVoters: [],
+            failCards: null,
+            proposalPassed: false
+        };
+
+        let undoStack = [];
+
+        // --- 初始化与重置 ---
+
+        function initGame(count) {
+            gameState = {
+                playerCount: count,
+                round: 1,
+                attempt: 1,
+                logs: [],
+                wins: 0,
+                fails: 0,
+                isGameOver: false
+            };
+            currentInput = {
+                leader: null, teamMembers: [], approveVoters: [], failCards: null, proposalPassed: false
+            };
+            undoStack = [];
+
+            // UI 切换
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('main-ui').classList.remove('hidden');
+            
+            // 显示顶部日志和状态栏
+            document.getElementById('top-log-panel').classList.remove('hidden');
+            document.getElementById('game-status-bar').classList.remove('hidden');
+            
+            document.getElementById('game-info-badge').innerText = `${count}人局`;
+            document.getElementById('game-over-panel').classList.add('hidden');
+            document.getElementById('active-game-area').classList.remove('game-over-overlay');
+            document.getElementById('log-body').innerHTML = ""; // 清空日志表格
+            document.getElementById('log-empty-state').classList.remove('hidden'); // 显示空状态
+
+            saveState();
+            renderUI();
+        }
+
+        function showConfirmModal() {
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+        }
+
+        function executeReset() {
+            closeConfirmModal();
+            resetGame();
+        }
+
+        function resetGame() {
+            // UI 复位到初始状态
+            document.getElementById('main-ui').classList.add('hidden');
+            document.getElementById('setup-screen').classList.remove('hidden');
+            
+            // 隐藏游戏中的顶部元素
+            document.getElementById('top-log-panel').classList.add('hidden');
+            document.getElementById('game-status-bar').classList.add('hidden');
+            
+            document.getElementById('game-over-panel').classList.add('hidden');
+            document.getElementById('active-game-area').classList.remove('game-over-overlay');
+        }
+
+        // --- 核心渲染 ---
+
+        function renderUI() {
+            // 更新顶部状态栏
+            document.getElementById('display-round').innerText = gameState.round;
+            document.getElementById('display-attempt').innerText = gameState.attempt;
+            document.getElementById('score-success').innerText = gameState.wins;
+            document.getElementById('score-fail').innerText = gameState.fails;
+
+            if (gameState.isGameOver) {
+                renderGameOver();
+                renderLog(); // 确保最后一条日志显示
+                return;
+            } else {
+                document.getElementById('game-over-panel').classList.add('hidden');
+                document.getElementById('active-game-area').classList.remove('game-over-overlay');
+            }
+
+            const requiredTeamSize = MISSION_CONFIG[gameState.playerCount][gameState.round - 1];
+            document.getElementById('team-req-badge').innerText = `需选 ${requiredTeamSize} 人`;
+
+            // 渲染输入按钮
+            renderGrid('leader-picker', gameState.playerCount, (i) => {
+                const btn = document.createElement('button');
+                btn.className = `btn-num ${currentInput.leader === i ? 'selected' : ''}`;
+                btn.innerText = i;
+                btn.onclick = () => { if(!gameState.isGameOver) { currentInput.leader = i; updateState(); } };
+                return btn;
+            });
+
+            renderGrid('team-members-picker', gameState.playerCount, (i) => {
+                const btn = document.createElement('button');
+                const isSelected = currentInput.teamMembers.includes(i);
+                btn.className = `btn-num ${isSelected ? 'selected btn-member' : ''}`;
+                btn.innerText = i;
+                btn.onclick = () => { if(!gameState.isGameOver) toggleTeamMember(i, requiredTeamSize); };
+                return btn;
+            });
+
+            const voteCount = currentInput.approveVoters.length;
+            document.getElementById('vote-count-badge').innerText = `${voteCount} 票`;
+            
+            renderGrid('approve-voters-picker', gameState.playerCount, (i) => {
+                const btn = document.createElement('button');
+                const isSelected = currentInput.approveVoters.includes(i);
+                btn.className = `btn-num ${isSelected ? 'selected btn-approver' : ''}`;
+                btn.innerText = i;
+                btn.onclick = () => { if(!gameState.isGameOver) toggleApproveVoter(i); };
+                return btn;
+            });
+
+            checkProposalLogic();
+
+            const missionContainer = document.getElementById('mission-phase-container');
+            if (currentInput.proposalPassed) {
+                missionContainer.classList.remove('hidden');
+                renderGrid('fail-cards-picker', requiredTeamSize, (i) => {
+                    const btn = document.createElement('button');
+                    btn.className = `btn-num ${currentInput.failCards === i ? 'selected bg-red-800 border-red-600' : ''}`;
+                    btn.innerText = i;
+                    btn.onclick = () => { if(!gameState.isGameOver) { currentInput.failCards = i; updateState(); } };
+                    return btn;
+                }, true);
+                checkMissionLogic();
+            } else {
+                missionContainer.classList.add('hidden');
+                currentInput.failCards = null; 
+            }
+
+            updateSubmitBtn(requiredTeamSize);
+            renderLog();
+        }
+
+        // --- 逻辑判断与提交 ---
+
+        function toggleTeamMember(playerNum, limit) {
+            const index = currentInput.teamMembers.indexOf(playerNum);
+            if (index > -1) currentInput.teamMembers.splice(index, 1);
+            else {
+                if (currentInput.teamMembers.length < limit) {
+                    currentInput.teamMembers.push(playerNum);
+                    currentInput.teamMembers.sort((a,b) => a-b); 
+                } else {
+                    pulseBadge('team-req-badge');
+                }
+            }
+            updateState();
+        }
+
+        function toggleApproveVoter(playerNum) {
+            const index = currentInput.approveVoters.indexOf(playerNum);
+            if (index > -1) currentInput.approveVoters.splice(index, 1);
+            else {
+                currentInput.approveVoters.push(playerNum);
+                currentInput.approveVoters.sort((a,b) => a-b);
+            }
+            updateState();
+        }
+
+        function checkProposalLogic() {
+            const statusDiv = document.getElementById('proposal-status');
+            const appCount = currentInput.approveVoters.length;
+            const count = gameState.playerCount;
+            const rejCount = count - appCount;
+            
+            statusDiv.classList.remove('hidden');
+            if (rejCount >= appCount) {
+                currentInput.proposalPassed = false;
+                statusDiv.innerHTML = `<span class="text-red-400 font-bold text-lg">❌ 流车 (Rejected)</span> <span class="text-gray-400 text-xs ml-2">反对${rejCount} ≥ 同意${appCount}</span>`;
+                statusDiv.className = "mt-3 p-2 rounded bg-gray-800 text-center border border-red-900";
+            } else {
+                currentInput.proposalPassed = true;
+                statusDiv.innerHTML = `<span class="text-green-400 font-bold text-lg">✅ 发车 (Approved)</span> <span class="text-gray-400 text-xs ml-2">同意${appCount} > 反对${rejCount}</span>`;
+                statusDiv.className = "mt-3 p-2 rounded bg-gray-800 text-center border border-green-900";
+            }
+        }
+
+        function checkMissionLogic() {
+            const div = document.getElementById('mission-result-status');
+            const fails = currentInput.failCards;
+            if (fails === null) {
+                div.innerText = "请点选投出的炸票数";
+                div.className = "p-3 rounded-lg bg-gray-800 text-center text-gray-500 font-bold text-sm";
+                return;
+            }
+            let isSuccess = false;
+            const isProtected = (gameState.playerCount >= 7 && gameState.round === 4);
+            if (isProtected) isSuccess = (fails < 2);
+            else isSuccess = (fails === 0);
+
+            if (isSuccess) {
+                div.innerHTML = "🏆 任务成功 (Success)";
+                div.className = "p-3 rounded-lg bg-green-900/50 text-center text-green-400 font-bold border border-green-600 shadow-[0_0_15px_rgba(72,187,120,0.3)] text-sm";
+            } else {
+                div.innerHTML = `💀 任务失败 (Fail)`;
+                div.className = "p-3 rounded-lg bg-red-900/50 text-center text-red-400 font-bold border border-red-600 shadow-[0_0_15px_rgba(245,101,101,0.3)] text-sm";
+            }
+        }
+
+        function updateSubmitBtn(reqTeamSize) {
+            const btn = document.getElementById('submit-btn');
+            const isLeaderSet = currentInput.leader !== null;
+            const isTeamFull = currentInput.teamMembers.length === reqTeamSize;
+            
+            if (!isLeaderSet || !isTeamFull) {
+                btn.disabled = true;
+                btn.innerText = "请完善 A 阶段信息 (车长/队员)";
+                btn.classList.remove('from-blue-500', 'to-blue-600', 'from-red-500', 'to-red-600');
+                return;
+            }
+
+            if (currentInput.proposalPassed) {
+                if (currentInput.failCards !== null) {
+                    btn.disabled = false;
+                    btn.innerText = "记录任务结果";
+                    btn.style.background = ""; 
+                    btn.className = "btn-action mt-2"; 
+                } else {
+                    btn.disabled = true;
+                    btn.innerText = "等待输入 B 阶段炸票数";
+                }
+            } else {
+                btn.disabled = false;
+                btn.innerText = "记录流车";
+                btn.className = "btn-action mt-2 bg-gradient-to-r from-yellow-600 to-yellow-700";
+                btn.style.background = "linear-gradient(135deg, #d69e2e 0%, #b7791f 100%)";
+            }
+        }
+
+        function submitRound() {
+            saveState();
+
+            const fails = currentInput.failCards;
+            let logEntry = {
+                round: gameState.round,
+                attempt: gameState.attempt,
+                leader: currentInput.leader,
+                teamMembers: currentInput.teamMembers.join(", "), 
+                approvers: currentInput.approveVoters.length > 0 ? currentInput.approveVoters.join(", ") : "-",
+                outcomeHtml: "",
+                failsHtml: "-"
+            };
+
+            if (!currentInput.proposalPassed) {
+                // 流车
+                logEntry.outcomeHtml = `<span class="result-reject">流车</span>`;
+                gameState.attempt++;
+                if (gameState.attempt > 5) gameState.fails = 3; 
+            } else {
+                // 发车
+                let isSuccess = false;
+                const isProtected = (gameState.playerCount >= 7 && gameState.round === 4);
+                if (isProtected) isSuccess = (fails < 2);
+                else isSuccess = (fails === 0);
+
+                if (isSuccess) {
+                    logEntry.outcomeHtml = `<span class="result-success">成功</span>`;
+                    gameState.wins++;
+                } else {
+                    logEntry.outcomeHtml = `<span class="result-fail">失败</span>`;
+                    gameState.fails++;
+                }
+                logEntry.failsHtml = `<span class="${isSuccess ? 'text-gray-500' : 'text-red-400 font-bold'}">${fails}</span>`;
+                
+                gameState.round++;
+                gameState.attempt = 1;
+            }
+
+            gameState.logs.unshift(logEntry);
+
+            if (gameState.wins >= 3 || gameState.fails >= 3) {
+                gameState.isGameOver = true;
+            }
+
+            currentInput = {
+                leader: null, teamMembers: [], approveVoters: [], failCards: null, proposalPassed: false
+            };
+
+            renderUI();
+            
+            // 提交后自动滚动到顶部查看日志
+            document.querySelector('#top-log-panel .overflow-y-auto').scrollTop = 0;
+        }
+
+        // --- 辅助渲染 ---
+
+        function renderLog() {
+            const tbody = document.getElementById('log-body');
+            const emptyState = document.getElementById('log-empty-state');
+            
+            if (gameState.logs.length === 0) {
+                tbody.innerHTML = "";
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            
+            emptyState.classList.add('hidden');
+            tbody.innerHTML = gameState.logs.map(log => `
+                <tr class="hover:bg-gray-700 transition-colors">
+                    <td class="font-bold text-gray-500 text-xs">R${log.round}</td>
+                    <td class="text-xs">${log.attempt}</td>
+                    <td class="text-blue-300 font-bold">${log.leader}</td>
+                    <td class="text-purple-300 tracking-widest text-xs">${log.teamMembers}</td>
+                    <td class="text-teal-300 tracking-widest text-xxs max-w-[60px] break-words leading-tight">${log.approvers}</td>
+                    <td class="text-xs">${log.outcomeHtml}</td>
+                    <td>${log.failsHtml}</td>
+                </tr>
+            `).join('');
+        }
+
+        function renderGameOver() {
+            const panel = document.getElementById('game-over-panel');
+            const title = document.getElementById('game-over-title');
+            const desc = document.getElementById('game-over-desc');
+            const area = document.getElementById('active-game-area');
+
+            panel.classList.remove('hidden');
+            area.classList.add('game-over-overlay'); 
+
+            if (gameState.wins >= 3) {
+                title.innerText = "🏆 好人阵营胜利！";
+                title.className = "text-2xl font-black text-green-300 mb-2";
+                desc.innerText = "任务成功 3 次";
+                panel.querySelector('div').className = "bg-gradient-to-r from-green-900 to-teal-900 rounded-xl p-6 text-center border-2 border-green-500 shadow-2xl";
+            } else {
+                title.innerText = "💀 坏人阵营胜利！";
+                title.className = "text-2xl font-black text-red-300 mb-2";
+                desc.innerText = "任务失败 3 次";
+                panel.querySelector('div').className = "bg-gradient-to-r from-red-900 to-orange-900 rounded-xl p-6 text-center border-2 border-red-500 shadow-2xl";
+            }
+        }
+
+        function renderGrid(id, count, createBtnFunc, includeZero=false) {
+            const container = document.getElementById(id);
+            container.innerHTML = '';
+            const start = includeZero ? 0 : 1;
+            for (let i = start; i <= count; i++) {
+                container.appendChild(createBtnFunc(i));
+            }
+        }
+
+        function updateState() { renderUI(); }
+        
+        function pulseBadge(id) {
+            const badge = document.getElementById(id);
+            badge.classList.add('animate-pulse', 'bg-red-600');
+            setTimeout(() => badge.classList.remove('animate-pulse', 'bg-red-600'), 200);
+        }
+
+        function saveState() {
+            const snapshot = JSON.parse(JSON.stringify({ gs: gameState }));
+            undoStack.push(snapshot);
+        }
+
+        function undoLastAction() {
+            const hasInput = currentInput.leader !== null || currentInput.teamMembers.length > 0 || currentInput.approveVoters.length > 0;
+            if (hasInput) {
+                currentInput = { leader: null, teamMembers: [], approveVoters: [], failCards: null, proposalPassed: false };
+                updateState();
+                return;
+            }
+            if (undoStack.length > 0) {
+                const prev = undoStack.pop();
+                gameState = prev.gs;
+                updateState();
+            }
+        }
+    </script>
+</body>
+</html>
